@@ -276,8 +276,33 @@ class CouplusScrapingService(WebScrapingService):
     def _navigate_to_page(self, page_number: int) -> None:
         """Navigate to a specific page number"""
         try:
-            # Look for pagination link in DataTables
-            page_link = self.driver.find_element(By.XPATH, f"//a[@class='paginate_button' and text()='{page_number}']")
+            # DataTables uses 0-based indexing, so page 1 = data-dt-idx="0"
+            dt_index = page_number - 1
+            
+            # Try multiple selectors for better reliability
+            selectors = [
+                f"//a[@class='paginate_button' and @data-dt-idx='{dt_index}']",
+                f"//a[@class='paginate_button' and text()='{page_number}']",
+                f"//a[contains(@class, 'paginate_button') and @data-dt-idx='{dt_index}']"
+            ]
+            
+            page_link = None
+            for selector in selectors:
+                try:
+                    page_link = self.driver.find_element(By.XPATH, selector)
+                    if page_link and page_link.is_displayed() and page_link.is_enabled():
+                        break
+                except:
+                    continue
+            
+            if not page_link:
+                raise Exception(f"Could not find page {page_number} button with any selector")
+            
+            # Scroll to the button to ensure it's visible
+            self.driver.execute_script("arguments[0].scrollIntoView(true);", page_link)
+            time.sleep(0.5)
+            
+            # Click the page button
             page_link.click()
             
             # Wait for page to load and data to refresh
