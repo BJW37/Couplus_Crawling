@@ -73,7 +73,7 @@ class CouplusScrapingService(WebScrapingService):
                 self._navigate_to_page(page_number)
             
             # Wait for page content to load
-            self.wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".category-item")))
+            self.wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#DataTables_Table_0 tbody tr")))
             
             # Add random delay to simulate human behavior
             time.sleep(random.uniform(1, 3))
@@ -93,8 +93,27 @@ class CouplusScrapingService(WebScrapingService):
             if not self.driver:
                 return None
             
-            # Look for pagination elements
-            pagination_elements = self.driver.find_elements(By.CSS_SELECTOR, ".pagination .page-item")
+            # Look for DataTables pagination info
+            try:
+                # Try to get total pages from pagination info
+                pagination_info = self.driver.find_element(By.CSS_SELECTOR, "#DataTables_Table_0_info")
+                info_text = pagination_info.text
+                
+                # Extract total entries from "Showing 1 to 10 of 4,870 entries"
+                if "of" in info_text:
+                    total_entries = info_text.split("of")[1].split("entries")[0].strip()
+                    total_entries = int(total_entries.replace(",", ""))
+                    
+                    # Calculate total pages (assuming 10 entries per page based on HTML)
+                    entries_per_page = 10
+                    total_pages = (total_entries + entries_per_page - 1) // entries_per_page
+                    return total_pages
+                
+            except Exception:
+                pass
+            
+            # Fallback: look for pagination elements
+            pagination_elements = self.driver.find_elements(By.CSS_SELECTOR, ".paginate_button")
             
             if pagination_elements:
                 # Get the last page number
@@ -126,7 +145,7 @@ class CouplusScrapingService(WebScrapingService):
             
             # Check if page content is loaded
             try:
-                self.wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".category-item")))
+                self.wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#DataTables_Table_0 tbody tr")))
                 return True
             except:
                 return False
@@ -152,12 +171,15 @@ class CouplusScrapingService(WebScrapingService):
     def _navigate_to_page(self, page_number: int) -> None:
         """Navigate to a specific page number"""
         try:
-            # Look for pagination link
-            page_link = self.driver.find_element(By.XPATH, f"//a[contains(text(), '{page_number}')]")
+            # Look for pagination link in DataTables
+            page_link = self.driver.find_element(By.XPATH, f"//a[@class='paginate_button' and text()='{page_number}']")
             page_link.click()
             
-            # Wait for page to load
+            # Wait for page to load and data to refresh
             time.sleep(random.uniform(2, 4))
+            
+            # Wait for table to update
+            self.wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, "#DataTables_Table_0 tbody tr")))
             
         except Exception as e:
             print(f"Error navigating to page {page_number}: {str(e)}")
@@ -168,12 +190,12 @@ class CouplusScrapingService(WebScrapingService):
         categories = []
         
         try:
-            # Find all category items on the page
-            category_elements = self.driver.find_elements(By.CSS_SELECTOR, ".category-item")
+            # Find all table rows in the data table
+            table_rows = self.driver.find_elements(By.CSS_SELECTOR, "#DataTables_Table_0 tbody tr")
             
-            for element in category_elements:
+            for row in table_rows:
                 try:
-                    category = self._extract_single_category(element)
+                    category = self._extract_single_category(row)
                     if category:
                         categories.append(category)
                 except Exception as e:
@@ -188,31 +210,39 @@ class CouplusScrapingService(WebScrapingService):
     def _extract_single_category(self, element) -> Optional[ProductCategory]:
         """Extract information from a single category element"""
         try:
-            # Extract category hierarchy (this will need to be adjusted based on actual HTML structure)
-            main_category = element.find_element(By.CSS_SELECTOR, ".main-category").text.strip()
-            middle_category = element.find_element(By.CSS_SELECTOR, ".middle-category").text.strip()
-            sub_category = element.find_element(By.CSS_SELECTOR, ".sub-category").text.strip()
-            detail_category = element.find_element(By.CSS_SELECTOR, ".detail-category").text.strip()
+            # Extract category hierarchy from table cells
+            cells = element.find_elements(By.CSS_SELECTOR, "td")
+            if len(cells) < 8:  # Need at least 8 columns
+                return None
             
-            # Extract link
-            link_element = element.find_element(By.CSS_SELECTOR, "a")
-            link = link_element.get_attribute("href")
+            # Category hierarchy (columns 0-3)
+            main_category = cells[0].text.strip()
+            middle_category = cells[1].text.strip()
+            sub_category = cells[2].text.strip()
+            detail_category = cells[3].text.strip()
             
-            # Extract metrics (these selectors need to be adjusted based on actual HTML)
+            # Extract link from column 4
             try:
-                avg_price_text = element.find_element(By.CSS_SELECTOR, ".avg-price").text.strip()
+                link_element = cells[4].find_element(By.CSS_SELECTOR, "a")
+                link = link_element.get_attribute("href")
+            except:
+                link = ""
+            
+            # Extract metrics (columns 5-7)
+            try:
+                avg_price_text = cells[5].text.strip()
                 average_sales_price = self._parse_price(avg_price_text)
             except:
                 average_sales_price = None
             
             try:
-                review_count_text = element.find_element(By.CSS_SELECTOR, ".review-count").text.strip()
+                review_count_text = cells[6].text.strip()
                 average_review_count = self._parse_number(review_count_text)
             except:
                 average_review_count = None
             
             try:
-                view_count_text = element.find_element(By.CSS_SELECTOR, ".view-count").text.strip()
+                view_count_text = cells[7].text.strip()
                 average_view_count = self._parse_number(view_count_text)
             except:
                 average_view_count = None
