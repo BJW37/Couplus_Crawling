@@ -92,7 +92,7 @@ class CrawlCategoriesUseCase:
         session = CrawlingSession(
             session_id=session_id,
             start_time=datetime.now(),
-            last_page=start_page - 1,  # Will be incremented to start_page in the loop
+            last_page=max(1, start_page - 1),  # Ensure last_page is at least 1
             total_pages=None,
             status='running',
             file_path=file_path
