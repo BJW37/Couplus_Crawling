@@ -276,34 +276,19 @@ class CouplusScrapingService(WebScrapingService):
     def _navigate_to_page(self, page_number: int) -> None:
         """Navigate to a specific page number"""
         try:
-            # DataTables uses 0-based indexing, so page 1 = data-dt-idx="0"
-            dt_index = page_number - 1
+            # Get current page number
+            current_page = self._get_current_page_number()
             
-            # Try multiple selectors for better reliability
-            selectors = [
-                f"//a[@class='paginate_button' and @data-dt-idx='{dt_index}']",
-                f"//a[@class='paginate_button' and text()='{page_number}']",
-                f"//a[contains(@class, 'paginate_button') and @data-dt-idx='{dt_index}']"
-            ]
+            # If we're already on the target page, no need to navigate
+            if current_page == page_number:
+                return
             
-            page_link = None
-            for selector in selectors:
-                try:
-                    page_link = self.driver.find_element(By.XPATH, selector)
-                    if page_link and page_link.is_displayed() and page_link.is_enabled():
-                        break
-                except:
-                    continue
-            
-            if not page_link:
-                raise Exception(f"Could not find page {page_number} button with any selector")
-            
-            # Scroll to the button to ensure it's visible
-            self.driver.execute_script("arguments[0].scrollIntoView(true);", page_link)
-            time.sleep(0.5)
-            
-            # Click the page button
-            page_link.click()
+            # If target page is greater than current page, use Next button
+            if page_number > current_page:
+                self._navigate_forward_to_page(page_number)
+            else:
+                # If target page is less than current page, use Previous button or direct navigation
+                self._navigate_backward_to_page(page_number)
             
             # Wait for page to load and data to refresh
             time.sleep(random.uniform(2, 4))
@@ -314,6 +299,80 @@ class CouplusScrapingService(WebScrapingService):
         except Exception as e:
             print(f"Error navigating to page {page_number}: {str(e)}")
             raise
+    
+    def _get_current_page_number(self) -> int:
+        """Get the current page number from the DataTables pagination"""
+        try:
+            # Find the current page button
+            current_button = self.driver.find_element(
+                By.XPATH, 
+                "//a[@class='paginate_button current']"
+            )
+            return int(current_button.text.strip())
+        except:
+            return 1  # Default to page 1 if can't determine
+    
+    def _navigate_forward_to_page(self, target_page: int) -> None:
+        """Navigate forward to target page using Next button"""
+        current_page = self._get_current_page_number()
+        
+        while current_page < target_page:
+            # Find and click Next button
+            next_button = self.driver.find_element(
+                By.XPATH, 
+                "//a[@class='paginate_button next' and not(@aria-disabled='true')]"
+            )
+            
+            if not next_button.is_enabled():
+                raise Exception(f"Cannot navigate beyond page {current_page}")
+            
+            # Click Next button
+            next_button.click()
+            time.sleep(random.uniform(1, 2))
+            
+            # Update current page
+            current_page = self._get_current_page_number()
+            
+            # Check if we've reached the target
+            if current_page == target_page:
+                break
+    
+    def _navigate_backward_to_page(self, target_page: int) -> None:
+        """Navigate backward to target page using Previous button or direct navigation"""
+        current_page = self._get_current_page_number()
+        
+        if target_page < current_page:
+            # Try to find direct page button first
+            try:
+                page_button = self.driver.find_element(
+                    By.XPATH, 
+                    f"//a[@class='paginate_button' and text()='{target_page}']"
+                )
+                page_button.click()
+                return
+            except:
+                pass
+            
+            # If direct navigation fails, use Previous button
+            while current_page > target_page:
+                prev_button = self.driver.find_element(
+                    By.XPATH, 
+                    "//a[@class='paginate_button previous' and not(@aria-disabled='true')]"
+                )
+                
+                if not prev_button.is_enabled():
+                    raise Exception(f"Cannot navigate before page {current_page}")
+                
+                # Click Previous button
+                prev_button.click()
+                time.sleep(random.uniform(1, 2))
+                
+                # Update current page
+                current_page = self._get_current_page_number()
+                
+                # Check if we've reached the target
+                if current_page == target_page:
+                    break
     
     def _extract_categories(self) -> List[ProductCategory]:
         """Extract category information from current page"""
